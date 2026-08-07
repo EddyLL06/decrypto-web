@@ -1,47 +1,78 @@
-# Decrypto Web
+# Cipher Relay
 
-A simple browser version of the party game **Decrypto**. No login, no database, no websockets — each room lives in the server's memory and clients sync with HTTP polling.
+Cipher Relay is an unofficial, browser-based adaptation of the team word-deduction mechanics popularized by Decrypto. Friends join a private room with only a username and five-character room code. There are no accounts and no database.
 
-## How to play
+The interface, word bank, visual design, and copy are original. This project is not affiliated with or endorsed by Le Scorpion Masqué.
 
-1. Enter a name, then create a room or join one with its 5-character room code.
-2. In the lobby, each player picks Team A or Team B. The host starts once both teams have at least 2 players.
-3. Each team secretly picks 3 code words from a large word bank (or writes custom words).
-4. Every round, one player per team (rotating) writes a clue for one of their team's words. Both clues are revealed only when both teams have submitted.
-5. Both teams then guess simultaneously: which of their own words did their clue-giver mean, and which of the opponents' words did the opponents mean?
-6. Two successful interceptions wins; two failed decryptions loses. A simultaneous double interception is a draw.
+## Features
 
-Timings: 90 seconds for clues, 75 seconds for guesses, 20 seconds to review results. Submissions are also accepted the moment both teams finish.
+- 4–8 players split into two balanced teams; no spectators
+- Player-selected, fixed Encryptor and Guesser roles
+- Simultaneous clue writing for both teams
+- Simultaneous shared team decoding and interception guesses
+- Viewer-specific Socket.IO state so opponent keywords and secret codes stay server-side
+- Reconnection to a disconnected seat from the same browser
+- Optional host-configured clue and guess timers (30 seconds to 10 minutes)
+- Complete scoring: first-round interception exception, Interceptions, Miscommunications, eight-round limit, points tiebreak, keyword tiebreak, and shared victory
+- In-memory rooms with automatic cleanup after 30 minutes of total inactivity
+- Responsive keyboard- and touch-friendly interface
+- Railway Docker deployment and health check
 
-## Run locally
+## Local development
 
-Requires Node.js 22 or newer. There are no dependencies.
+Requirements: Node.js 20–24 and npm.
 
-```sh
+```bash
+npm install
+npm run dev
+```
+
+Open `http://localhost:5173`. The Vite client proxies Socket.IO to the server on port 3001.
+
+Useful commands:
+
+```bash
+npm test
+npm run typecheck
+npm run build
 npm start
 ```
 
-Open http://localhost:3000.
+`npm start` serves the production client and Socket.IO server together. Build first, then open `http://localhost:3001`.
 
-## Word bank
-
-The picker includes a curated starter list plus words filtered from the system word list (lowercase, 3–10 letters). Regenerate it with:
-
-```sh
-npm run words
-```
-
-Custom words are also allowed.
-
-## Deploy on Railway
+## Deploy to Railway
 
 1. Push this repository to GitHub.
-2. In the Railway dashboard: **New Project → Deploy from GitHub repo → select `decrypto-web`**.
-3. `railway.json` already sets the start command (`node server.js`) and health check (`/health`). Railway will detect Node.
-4. Set the service to **1 replica**. Game rooms are stored in memory only, so multiple instances would not share state, and a restart loses all active rooms.
-5. Railway assigns a public URL automatically; you can add a custom domain in the service settings.
+2. In Railway, choose **New Project → Deploy from GitHub repo** and select the repository.
+3. Railway detects `railway.json` and builds the included Dockerfile.
+4. In the service settings, generate a public domain.
+5. Open the generated HTTPS URL. No environment variables or persistent volume are required.
 
-## Notes
+Railway supplies `PORT` automatically. The server binds to `0.0.0.0` and exposes `/health` for deployment checks.
 
-- Room codes are short and there is no authentication — fine for friends, not a security boundary.
-- Rooms are cleaned up after 10 minutes with no players or 24 hours of inactivity.
+Run one replica only. Rooms live inside one Node process, so multiple replicas would split connected players across separate in-memory room maps unless a Socket.IO adapter and external shared state were added.
+
+## How this version plays
+
+Each team has exactly one fixed Encryptor and one or more Guessers. Four private keywords are numbered 1–4. Every round, each Encryptor receives a private three-digit code using three different digits and writes one clue for each digit. Both teams write at the same time; clues become public only after both Encryptors lock them.
+
+Each team's Guessers then edit one live shared answer. They decode their own code and, starting in round 2, attempt to intercept the opponent's code. Both teams lock independently; nothing is revealed until both have finished.
+
+- A wrong own-team code gives that team one Miscommunication.
+- A correct opposing-team code gives that team one Interception.
+- Two Interceptions win; two Miscommunications lose.
+- The complete round is always scored before checking the result.
+- After round 8 or a simultaneous/conflicting ending, Interceptions are worth +1 and Miscommunications −1.
+- If points remain tied, each team names the opponent's four keywords. Most correct wins; an equal number shares the victory.
+
+The built-in rule panel also summarizes clue restrictions: clues concern meaning, use public information, cannot reveal spelling/length/pronunciation/position, cannot contain a keyword or translation, and cannot be repeated during the same game. As in the physical game, people enforce semantic clue validity socially; the server cannot reliably judge meaning.
+
+## Architecture and limitations
+
+- `src/server/game.ts` is the authoritative pure in-memory game engine.
+- `src/server/index.ts` owns rooms, reconnects, timers, and Socket.IO events.
+- `src/client` is the React/Vite interface.
+- `src/shared/types.ts` defines the privacy-filtered client state.
+- `tests/game.test.ts` covers hidden information, round-one behavior, scoring, fixed roles, shared drafts, and timer expiry.
+
+A reconnect token is stored in the browser and silently sent with the username and room code. A disconnected username cannot be taken from another browser that lacks that token. Clearing browser storage therefore gives up that seat. All rooms disappear on a Railway restart or redeploy, by design.
