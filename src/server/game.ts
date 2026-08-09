@@ -200,12 +200,21 @@ export class GameRoom {
     if (TEAM_IDS.every((id) => this.currentRound.teams[id].clues)) this.beginGuessing();
   }
 
-  updateGuess(playerId: string, ownGuess: Code, interceptGuess: Code): void {
+  updateGuess(playerId: string, ownGuess: Code): void {
     const { team } = this.requireGuesser(playerId);
     if (this.phase !== "guess") throw new GameError("Guessing is not open.");
     if (this.currentRound.teams[team].locked) throw new GameError("Your team has locked its answer.");
     this.drafts[team].ownGuess = validateDraftCode(ownGuess);
-    this.drafts[team].interceptGuess = this.round === 1 ? emptyCode() : validateDraftCode(interceptGuess);
+  }
+
+  submitIntercept(playerId: string, interceptGuess: Code): void {
+    const { team } = this.requireTeamMember(playerId);
+    if (this.phase !== "guess") throw new GameError("Guessing is not open.");
+    if (this.round === 1) throw new GameError("Interceptions begin in round two.");
+    const current = this.currentRound.teams[team];
+    if (current.interceptGuess) throw new GameError("Your team has already submitted an interception.");
+    current.interceptGuess = validateCode(interceptGuess, true);
+    this.drafts[team].interceptGuess = current.interceptGuess;
   }
 
   lockGuess(playerId: string, ownGuess: Code, interceptGuess: Code): void {
@@ -214,10 +223,12 @@ export class GameRoom {
     const current = this.currentRound.teams[team];
     if (current.locked) throw new GameError("Your team has already locked its answer.");
     current.ownGuess = validateCode(ownGuess, true);
-    current.interceptGuess = this.round === 1 ? null : validateCode(interceptGuess, true);
+    if (this.round > 1 && !current.interceptGuess) {
+      current.interceptGuess = validateCode(interceptGuess, true);
+      this.drafts[team].interceptGuess = current.interceptGuess;
+    }
     current.locked = true;
     this.drafts[team].ownGuess = current.ownGuess;
-    if (current.interceptGuess) this.drafts[team].interceptGuess = current.interceptGuess;
     if (TEAM_IDS.every((id) => this.currentRound.teams[id].locked)) this.resolveRound();
   }
 
@@ -262,9 +273,7 @@ export class GameRoom {
           current.interceptGuess =
             this.round === 1
               ? null
-              : isValidCode(this.drafts[team].interceptGuess)
-                ? this.drafts[team].interceptGuess
-                : emptyCode();
+              : current.interceptGuess ?? emptyCode();
           current.locked = true;
         }
       }
@@ -315,6 +324,7 @@ export class GameRoom {
             keywords: viewerTeam === team && this.phase !== "lobby" ? [...this.keywords[team]] : null,
             clueSubmitted: Boolean(current?.teams[team].clues),
             guessLocked: Boolean(current?.teams[team].locked),
+            interceptLocked: Boolean(current?.teams[team].interceptGuess),
             tiebreakerLocked: this.tiebreakerLocked[team],
           },
         ]),
@@ -328,7 +338,10 @@ export class GameRoom {
           ? [...this.currentRound.teams[viewerTeam].clueDraft] as [string, string, string]
           : null,
       draft:
-        viewer.role === "guesser" && viewerTeam && (this.phase === "guess" || this.phase === "tiebreaker")
+        viewerTeam && (
+          (viewer.role === "guesser" && (this.phase === "guess" || this.phase === "tiebreaker"))
+          || (viewer.role === "encryptor" && this.phase === "guess")
+        )
           ? structuredClone(this.drafts[viewerTeam])
           : null,
       rounds: this.rounds.map((entry, index) => ({
@@ -465,6 +478,12 @@ export class GameRoom {
   private requireGuesser(playerId: string): PlayerInternal & { team: TeamId } {
     const player = this.requirePlayer(playerId);
     if (!player.team || player.role !== "guesser") throw new GameError("Only a guesser can edit the shared answer.");
+    return player as PlayerInternal & { team: TeamId };
+  }
+
+  private requireTeamMember(playerId: string): PlayerInternal & { team: TeamId } {
+    const player = this.requirePlayer(playerId);
+    if (!player.team || !player.role) throw new GameError("Choose a team before guessing.");
     return player as PlayerInternal & { team: TeamId };
   }
 
