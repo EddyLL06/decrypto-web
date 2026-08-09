@@ -26,6 +26,7 @@ export interface TeamView {
   keywords: string[] | null;
   clueSubmitted: boolean;
   guessLocked: boolean;
+  interceptLocked: boolean;
   tiebreakerLocked: boolean;
 }
 

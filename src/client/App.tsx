@@ -311,27 +311,27 @@ function CluePhase({ room, act }: { room: RoomView; act: (event: string, payload
 function GuessPhase({ room, act }: { room: RoomView; act: (event: string, payload?: unknown) => void }) {
   const team = room.me.team!;
   const [ownGuess, setOwnGuess] = useState<Code>(room.draft?.ownGuess ?? [0, 0, 0]);
-  const [interceptGuess, setInterceptGuess] = useState<Code>(room.draft?.interceptGuess ?? [0, 0, 0]);
+  const [interceptGuess, setInterceptGuess] = useState<Code>([0, 0, 0]);
   useEffect(() => {
     if (room.draft) {
       setOwnGuess(room.draft.ownGuess);
-      setInterceptGuess(room.draft.interceptGuess);
     }
-  }, [room.draft?.ownGuess.join(""), room.draft?.interceptGuess.join("")]);
+  }, [room.draft?.ownGuess.join("")]);
   const locked = room.teams[team].guessLocked;
+  const interceptLocked = room.teams[team].interceptLocked;
   const current = room.rounds.at(-1)!;
-  const broadcast = (own: Code, intercept: Code) => socket.emit("guess:update", { ownGuess: own, interceptGuess: intercept });
+  const broadcast = (own: Code) => socket.emit("guess:update", { ownGuess: own });
   return <div>
-    <PhaseHeading eyebrow="Phase 02 · Decode simultaneously" title="Read between the signals." description={room.round === 1 ? "Decode your own encryptor’s clues. Interceptions begin next round." : "Decode your own clues and intercept the opposing code. Both answers lock together."} room={room} />
+    <PhaseHeading eyebrow="Phase 02 · Decode simultaneously" title="Read between the signals." description={room.round === 1 ? "Decode your own encryptor’s clues. Interceptions begin next round." : "Decode your own clues and intercept the opposing code. Your Encryptor or any Guesser can lock the interception first."} room={room} />
     <div className="clue-broadcasts">{TEAM_IDS.map((id) => <ClueCard key={id} team={id} clues={current.teams[id].clues ?? ["", "", ""]} />)}</div>
     <div className="play-grid compact">
       <KeywordRack words={room.teams[team].keywords ?? []} />
       <section className="work-panel">
-        {room.me.role === "encryptor" ? <WaitingCard title="No reactions" body="Your guessers are discussing the shared answer. Stay neutral until the reveal." /> : locked ? <WaitingCard title="Answers locked" body="Your team is committed. The reveal begins when the other team locks in." /> : <>
-          <CodePicker label={`Decode ${TEAM_LABEL[team]}`} hint="Match your encryptor’s clues" value={ownGuess} onChange={(next) => { setOwnGuess(next); broadcast(next, interceptGuess); }} />
-          {room.round > 1 && <CodePicker label={`Intercept ${TEAM_LABEL[team === "amber" ? "cyan" : "amber"]}`} hint="Match their public clue history" value={interceptGuess} onChange={(next) => { setInterceptGuess(next); broadcast(ownGuess, next); }} />}
+        {locked ? <WaitingCard title="Answers locked" body="Your team is committed. The reveal begins when the other team locks in." /> : room.me.role === "encryptor" ? room.round === 1 ? <WaitingCard title="No reactions" body="Your guessers are discussing the shared answer. Interceptions begin next round." /> : interceptLocked ? <WaitingCard title="Interception locked" body={`Your team submitted ${formatCode(room.draft?.interceptGuess ?? [0, 0, 0])}. Waiting for your guessers to lock the team code.`} /> : <InterceptPicker team={team} value={interceptGuess} onChange={setInterceptGuess} onSubmit={() => act("intercept:submit", interceptGuess)} /> : <>
+          <CodePicker label={`Decode ${TEAM_LABEL[team]}`} hint="Match your encryptor’s clues" value={ownGuess} onChange={(next) => { setOwnGuess(next); broadcast(next); }} />
+          {room.round > 1 && (interceptLocked ? <p className="shared-note"><span>●</span> Interception locked at {formatCode(room.draft?.interceptGuess ?? [0, 0, 0])} by the first teammate to submit.</p> : <InterceptPicker team={team} value={interceptGuess} onChange={setInterceptGuess} onSubmit={() => act("intercept:submit", interceptGuess)} />)}
           <p className="shared-note"><span>●</span> Live shared answer — every guesser on your team can edit it.</p>
-          <button className="primary-button wide" disabled={!validCode(ownGuess) || (room.round > 1 && !validCode(interceptGuess))} onClick={() => act("guess:lock", { ownGuess, interceptGuess })}>Lock team answers <span>→</span></button>
+          <button className="primary-button wide" disabled={!validCode(ownGuess) || (room.round > 1 && !interceptLocked && !validCode(interceptGuess))} onClick={() => act("guess:lock", { ownGuess, interceptGuess })}>{room.round > 1 && !interceptLocked ? "Lock team answers" : "Lock team code"} <span>→</span></button>
         </>}
       </section>
     </div>
@@ -361,6 +361,7 @@ function Tiebreaker({ room, act }: { room: RoomView; act: (event: string, payloa
         <button className="primary-button wide" disabled={words.some((word) => !word.trim())} onClick={() => act("tiebreaker:submit", words)}>Lock final words <span>→</span></button>
       </>}
     </section></div>
+    <History room={room} />
   </div>;
 }
 
@@ -393,6 +394,11 @@ function CodePicker({ label, hint, value, onChange }: { label: string; hint: str
   return <fieldset className="code-picker"><legend>{label}<small>{hint}</small></legend><div>{value.map((digit, index) => <select aria-label={`${label}, digit ${index + 1}`} key={index} value={digit || ""} onChange={(event) => onChange(value.map((v, i) => i === index ? Number(event.target.value) : v) as Code)}><option value="">—</option>{[1, 2, 3, 4].map((number) => <option key={number} value={number}>{number}</option>)}</select>)}</div>{value.some(Boolean) && !validCode(value) && <p>Use three different digits.</p>}</fieldset>;
 }
 
+function InterceptPicker({ team, value, onChange, onSubmit }: { team: TeamId; value: Code; onChange: (value: Code) => void; onSubmit: () => void }) {
+  const enemy = team === "amber" ? "cyan" : "amber";
+  return <div className="intercept-picker"><CodePicker label={`Intercept ${TEAM_LABEL[enemy]}`} hint="First submitted answer is used" value={value} onChange={onChange} /><button className="primary-button wide" disabled={!validCode(value)} onClick={onSubmit}>Submit interception <span>→</span></button><p className="shared-note"><span>●</span> Your Encryptor and Guessers can submit. The first valid interception is final.</p></div>;
+}
+
 function RoundReveal({ round }: { round: RoomView["rounds"][number] }) {
   return <div className="reveal-grid">{TEAM_IDS.map((team) => { const data = round.teams[team]; const enemy = team === "amber" ? "cyan" : "amber"; const enemyIntercept = round.teams[enemy].interceptGuess; return <article className={`reveal-card ${team}`} key={team}><header><span className="signal-dot" /><h3>{TEAM_LABEL[team]}</h3><div className="revealed-code">{data.code?.map((digit, i) => <b key={i}>{digit}</b>)}</div></header><ol>{data.clues?.map((clue, index) => <li key={index}><span>{String(index + 1).padStart(2, "0")}</span><b>{clue}</b><small>→ {data.code?.[index]}</small></li>)}</ol><div className="result-lines"><p className={data.ownCorrect ? "success" : "failure"}>Own guess {formatCode(data.ownGuess)} · {data.ownCorrect ? "decoded" : "miscommunication"}</p>{data.intercepted !== null && <p className={round.teams[enemy].intercepted ? "failure" : "neutral"}>Enemy guessed {formatCode(enemyIntercept)} · {round.teams[enemy].intercepted ? "intercepted" : "missed"}</p>}</div></article>; })}</div>;
 }
@@ -400,7 +406,7 @@ function RoundReveal({ round }: { round: RoomView["rounds"][number] }) {
 function History({ room, excludeCurrent = false }: { room: RoomView; excludeCurrent?: boolean }) {
   const history = room.rounds.filter((round) => round.teams.amber.code && (!excludeCurrent || round.number !== room.round)).slice().reverse();
   if (!history.length) return null;
-  return <section className="history"><div className="section-title"><span>DECODED ARCHIVE</span><small>Public clue history</small></div><div className="history-table">{history.map((round) => <div className="history-round" key={round.number}><b>R{String(round.number).padStart(2, "0")}</b>{TEAM_IDS.map((team) => <div className={team} key={team}><span>{TEAM_LABEL[team]}</span><p>{round.teams[team].clues?.map((clue, index) => <i key={index}>{clue} <small>/{round.teams[team].code?.[index]}</small></i>)}</p></div>)}</div>)}</div></section>;
+  return <section className="history"><div className="section-title"><span>DECODED ARCHIVE</span><small>Public clue history, indexed by number</small></div><div className="history-table-wrap"><table className="history-table"><thead><tr><th scope="col">ROUND</th><th scope="col">TEAM</th>{[1, 2, 3, 4].map((digit) => <th scope="col" key={digit}>{digit}</th>)}</tr></thead><tbody>{history.flatMap((round) => TEAM_IDS.map((team, teamIndex) => { const data = round.teams[team]; return <tr key={`${round.number}-${team}`} className={team}>{teamIndex === 0 && <th scope="rowgroup" rowSpan={2}>R{String(round.number).padStart(2, "0")}</th>}<th scope="row">{TEAM_LABEL[team]}</th>{[1, 2, 3, 4].map((digit) => { const clueIndex = data.code?.indexOf(digit) ?? -1; return <td key={digit}>{clueIndex >= 0 ? data.clues?.[clueIndex] : <span aria-label={`No clue for ${digit}`}>—</span>}</td>; })}</tr>; }))}</tbody></table></div></section>;
 }
 
 function WaitingCard({ title, body }: { title: string; body: string }) {
@@ -425,7 +431,7 @@ function RulesModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   return <dialog ref={ref} onClose={onClose} className="rules-modal"><button className="modal-close" onClick={onClose} aria-label="Close rules">×</button><p className="eyebrow">Field manual</p><h2>How to play Cipher Relay</h2><div className="rules-copy">
     <section><b>01</b><div><h3>Know your role</h3><p>Each team has four private keywords numbered 1–4. Its fixed Encryptor sees a secret three-digit code; the Guessers never do. Each code uses three different digits.</p></div></section>
     <section><b>02</b><div><h3>Encode together</h3><p>Both Encryptors simultaneously write three clues in code order. When both lock in, every clue becomes public. A clue must concern a keyword’s meaning—not its spelling, length, pronunciation, position, translation, or private information. Never use a keyword itself, and never repeat a clue during the game.</p></div></section>
-    <section><b>03</b><div><h3>Decode and intercept</h3><p>Both teams simultaneously submit a shared guess for their own code and, from round 2 onward, an interception guess for the opponent’s code. Encryptors cannot edit answers. Wrongly decoding your own code earns one Miscommunication; correctly guessing the opponent’s earns one Interception.</p></div></section>
+    <section><b>03</b><div><h3>Decode and intercept</h3><p>Both teams simultaneously submit a shared guess for their own code and, from round 2 onward, an interception guess for the opponent’s code. Any Guesser can edit the shared code; the Encryptor or a Guesser may submit an interception, and the first valid submission is final. Wrongly decoding your own code earns one Miscommunication; correctly guessing the opponent’s earns one Interception.</p></div></section>
     <section><b>04</b><div><h3>Win the signal war</h3><p>Two Interceptions win. Two Miscommunications lose. Finish and score the entire round even if both sides cross a threshold. A game lasts at most eight rounds.</p></div></section>
     <section><b>05</b><div><h3>Break a tie</h3><p>If outcomes conflict, both teams hit a threshold together, or round 8 ends without a winner, each Interception is +1 and each Miscommunication is −1. If still tied, teams name the opponent’s four keywords; most correct wins. If that is also tied, victory is shared.</p></div></section>
   </div><p className="rules-note">This is an unofficial adaptation with original words and artwork. It is not affiliated with the tabletop game’s publisher.</p></dialog>;

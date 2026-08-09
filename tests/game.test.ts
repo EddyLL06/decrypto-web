@@ -117,6 +117,42 @@ describe("GameRoom", () => {
     expect(() => context.room.lockGuess(context.amberGuesser.id, [1, 0, 0], [0, 0, 0])).toThrow(GameError);
   });
 
+  it("uses the first interception submitted by either the encryptor or a guesser", () => {
+    const context = setup();
+    context.room.start(context.host.id);
+    playRound(context);
+    context.room.nextRound(context.host.id);
+    const amberCode = codeFor(context.room, context.host.id);
+    const cyanCode = codeFor(context.room, context.cyanEncryptor.id);
+    submitClues(context.room, context.host.id, context.cyanEncryptor.id);
+
+    const encryptorIntercept = wrongCode(cyanCode);
+    context.room.submitIntercept(context.host.id, encryptorIntercept);
+    expect(context.room.getView(context.host.id).teams.amber.interceptLocked).toBe(true);
+    expect(() => context.room.submitIntercept(context.amberGuesser.id, cyanCode)).toThrow(GameError);
+
+    context.room.lockGuess(context.amberGuesser.id, amberCode, cyanCode);
+    context.room.lockGuess(context.cyanGuesser.id, cyanCode, wrongCode(amberCode));
+    const amberRound = context.room.getView(context.host.id).rounds.at(-1)!.teams.amber;
+    expect(amberRound.interceptGuess).toEqual(encryptorIntercept);
+    expect(amberRound.intercepted).toBe(false);
+  });
+
+  it("allows a guesser to submit an interception before the team code is locked", () => {
+    const context = setup();
+    context.room.start(context.host.id);
+    playRound(context);
+    context.room.nextRound(context.host.id);
+    const amberCode = codeFor(context.room, context.host.id);
+    const cyanCode = codeFor(context.room, context.cyanEncryptor.id);
+    submitClues(context.room, context.host.id, context.cyanEncryptor.id);
+
+    context.room.submitIntercept(context.amberGuesser.id, cyanCode);
+    context.room.lockGuess(context.amberGuesser.id, amberCode, wrongCode(cyanCode));
+    context.room.lockGuess(context.cyanGuesser.id, cyanCode, wrongCode(amberCode));
+    expect(context.room.scores.amber.interceptions).toBe(1);
+  });
+
   it("reconnects a disconnected username only with its browser token", () => {
     const context = setup();
     context.room.disconnect(context.amberGuesser.id);

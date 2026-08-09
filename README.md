@@ -56,7 +56,7 @@ Run one replica only. Rooms live inside one Node process, so multiple replicas w
 
 Each team has exactly one fixed Encryptor and one or more Guessers. Four private keywords are numbered 1–4. Every round, each Encryptor receives a private three-digit code using three different digits and writes one clue for each digit. Both teams write at the same time; clues become public only after both Encryptors lock them.
 
-Each team's Guessers then edit one live shared answer. They decode their own code and, starting in round 2, attempt to intercept the opponent's code. Both teams lock independently; nothing is revealed until both have finished.
+Each team's Guessers then edit one live shared answer. They decode their own code and, starting in round 2, attempt to intercept the opponent's code. Either the Encryptor or a Guesser can submit the interception; the first valid submission is final. Both teams lock independently; nothing is revealed until both have finished.
 
 - A wrong own-team code gives that team one Miscommunication.
 - A correct opposing-team code gives that team one Interception.
